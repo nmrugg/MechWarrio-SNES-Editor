@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>MechWarrior graphics editor</title>
+<link rel=stylesheet href=editor.css>
+</head>
+<body>
+<header>
+	<h1>MechWarrior (USA) &mdash; graphics editor</h1>
+</header>
+
+<nav id=toolbar>
+	<button id=loadrom class=primary>Load ROM</button>
+	<span id=romname class=dim>&mdash;</span>
+	<span class=sep></span>
+	<label>What to edit<select id=thing></select></label>
+	<label id=framewrap hidden>Frame<select id=frame></select></label>
+	<details id=advanced>
+	<summary class=dim>Advanced</summary>
+	<label>Screen<select id=scope></select></label>
+	<label>View<select id=view>
+		<option value=atlas>Tile atlas</option>
+		<option value=layer>Layer as drawn</option>
+		<option value=region>Composed region</option>
+	</select></label>
+	<label>Palette<select id=pal></select></label>
+	<label>Colours from<select id=screen></select></label>
+	<label>Empty pixels<select id=transp>
+		<option value=backdrop>screen backdrop</option>
+		<option value=checker>checkerboard</option>
+	</select></label>
+	</details>
+	<span class=sep></span>
+	<label>Tool<select id=tool>
+		<option value=pencil>Pencil</option>
+		<option value=fill>Fill</option>
+		<option value=picker>Picker</option>
+	</select></label>
+	<label>Zoom<select id=zoom>
+		<option>1</option><option>2</option><option selected>4</option>
+		<option>6</option><option>8</option>
+	</select></label>
+	<button id=undo>Undo</button>
+	<button id=redo>Redo</button>
+	<button id=revert>Revert</button>
+	<span class=sep></span>
+	<button id=exportpng>Export PNG</button>
+	<button id=importpng>Import PNG</button>
+	<input type=file id=pngfile accept="image/png" hidden>
+	<button id=export class=primary disabled>Verify &amp; download</button>
+	<span id=status></span>
+</nav>
+
+<p id=viewhint></p>
+
+<input type=file id=romfile accept=".sfc,.smc,.bin" hidden>
+
+<main>
+	<aside id=side>
+		<h2>Palette</h2>
+		<div id=palette></div>
+		<p class=dim id=palnote></p>
+		<h2>Blocks</h2>
+		<div id=listwrap>
+		<table id=blocklist>
+			<thead><tr><th>ROM</th><th>size</th><th>tiles</th><th>where</th></tr></thead>
+			<tbody></tbody>
+		</table>
+		</div>
+	</aside>
+
+	<section id=work>
+		<div id=cwrap><canvas id=c></canvas></div>
+		<div id=inspector class=dim>&mdash;</div>
+	</section>
+</main>
+
+<section id=reportwrap>
+	<h2>Export</h2>
+	<pre id=report>no export yet</pre>
+</section>
+
+<section id=selftestwrap>
+	<h2>Self test</h2>
+	<pre id=selftest>not run</pre>
+	<p><button id=forgetrom class=ghost>Forget remembered ROM</button></p>
+</section>
+
+<script src=mwgfx.js></script>
+<script src=app.js></script>
+</body>
+</html>
