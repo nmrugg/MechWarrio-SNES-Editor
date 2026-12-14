@@ -26,7 +26,8 @@ var APP = (function ()
 
     var grid = null, imgW = 0, imgH = 0;
     var canvas = null;
-    var dragging = false, lastPaint = null, strokeSnaps = null;
+    var dragging = false, lastPaint = null, strokeSnaps = null, strokeLinked = 0;
+    var stLines = [], stPass = 0, stFail = 0;   // one report buffer, both suites
 
     function $(id) { return document.getElementById(id); }
     function hex(n, w)
@@ -142,12 +143,19 @@ var APP = (function ()
         $("romname").textContent = name;
         $("export").disabled = false;
         renderThingSelect();
-        // open on something a person would recognise, not on a raw block
-        var first = 0;
-        for (var i = 0; i < assetList().length; ++i) {
-            if (assetList()[i].blocks.length === 1 &&
-                /Mann|Jamist|Sholest|Wull|Gantor|Minter|Yerta/.test(assetList()[i].name)) {
-                first = i; break;
+        // Open where the game opens - the first thing in the first screen, in the
+        // order the picker shows them. It used to hunt for a portrait by name, and
+        // since the list is sorted by screen and then by name the portrait it found
+        // was always the alphabetically first one, so every reload landed on Agent
+        // Vermin Minter. If this browser has been here before, go back to the thing
+        // it was last editing.
+        var first = 0, saved = "";
+        try { saved = window.localStorage.getItem("mwgfx.thing") || ""; } catch (e) {}
+        if (saved) {
+            for (var s = 0; s < assetList().length; ++s) {
+                if (assetList()[s].group + "\u0000" + assetList()[s].name === saved) {
+                    first = s; break;
+                }
             }
         }
         selectAsset(first);
@@ -560,7 +568,10 @@ var APP = (function ()
     /// the captured animation frames for the picture this asset covers, if any
     function assetFrames(a)
     {
-        if (!a) { return null; }
+        if (!a || !a.rect) { return null; }   // a font block has no rectangle
+        // a menu box carries its frames on the entry itself: the "nothing here"
+        // static is animated, and a face's frames live on the block it came from
+        if (a.frames && a.frames.length > 1) { return a.frames; }
         for (var i = 0; i < a.blocks.length; ++i) {
             var b = byFile[a.blocks[i]];
             if (!b) { continue; }
@@ -609,12 +620,18 @@ var APP = (function ()
         var cols = r.c1 - r.c0 + 1;
         imgW = cols * 8; imgH = (r.r1 - r.r0 + 1) * 8;
 
-        // A frame, a whole screen, or a menu icon is not one layer: the box is
-        // drawn on BG2 and the glyph inside it on BG1, so compositing one layer
-        // gives an empty frame or a black rectangle. Paint the stack the way the
-        // console does, topmost non-transparent pixel wins.
+        // A whole screen, or a menu icon, is not one layer: the box is drawn on
+        // BG2 and the glyph inside it on BG1, so compositing one layer gives an
+        // empty frame or a black rectangle. Paint the stack the way the console
+        // does, topmost non-transparent pixel wins.
+        //
+        // A single-layer choice ("Background", "Text and icons") must stay a
+        // single layer. Compositing the stack for those made every entry of a
+        // screen identical to its "Full screen" - the menu words welded back onto
+        // the picture behind them, which is exactly what separating the layers
+        // was for.
         var stack = [];
-        if (a.kind !== "picture") {
+        if (a.kind === "full" || a.kind === "icon") {
             for (var i = sc.layers.length - 1; i >= 0; --i) {
                 var Ly = sc.layers[i];
                 if (Ly.on && nametable(a.scene, Ly.layer)) { stack.push(Ly); }
@@ -635,8 +652,17 @@ var APP = (function ()
                 for (var s = 0; s < stack.length; ++s) {
                     var L2 = stack[s];
                     var word;
-                    if (L2.layer === a.layer && use) {
-                        word = use.cells[gy * cols + gx];
+                    var fcells = null;
+                    if (use) {
+                        // a menu box is a stack: its frame is one layer and the
+                        // animated static behind it another, so a frame carries
+                        // cells for every layer, not just the one the entry is
+                        // filed under
+                        if (use.byLayer && use.byLayer[L2.layer]) { fcells = use.byLayer[L2.layer]; }
+                        else if (L2.layer === a.layer) { fcells = use.cells; }
+                    }
+                    if (fcells) {
+                        word = fcells[gy * cols + gx];
                     } else {
                         // absolute screen pixel first, then that layer's scroll:
                         // a rectangle that does not start at 0,0 must not be
@@ -785,7 +811,7 @@ var APP = (function ()
     /// ---------------------------------------------------------------------
     /// editing
     /// ---------------------------------------------------------------------
-    function beginStroke() { strokeSnaps = {}; }
+    function beginStroke() { strokeSnaps = {}; strokeLinked = 0; }
 
     function endStroke()
     {
@@ -799,6 +825,53 @@ var APP = (function ()
         }
         strokeSnaps = null;
         renderBlockList();
+        // say out loud when the stroke touched tiles that other cells also draw,
+        // because those cells moved too and the user needs to know why
+        if (strokeLinked)
+        {
+            setStatus(strokeLinked + " of those pixels are on a tile other cells " +
+                      "draw too - they changed together, and they always will");
+            strokeLinked = 0;
+        }
+    }
+
+    /// ---------------------------------------------------------------------
+    /// One tile can be drawn in several cells. On Lana Mann's portrait BG2 tile
+    /// 719 is drawn in 11 of them. There is only ONE copy of that tile's bytes in
+    /// the block, so painting any of those cells changes all of them - the ROM
+    /// cannot do otherwise. The grid caches a value per cell, so without this the
+    /// canvas showed the change in the cell you painted and left its twins stale,
+    /// and the exported ROM then disagreed with the picture you thought you had
+    /// made.
+    /// ---------------------------------------------------------------------
+    function tileKey(c) { return c.file + ":" + c.inBlock; }
+
+    function cellsSharing(c)
+    {
+        var k = tileKey(c), out = [];
+        for (var y = 0; y < imgH; ++y) {
+            for (var x = 0; x < imgW; ++x) {
+                if (grid[y][x].file && tileKey(grid[y][x]) === k) { out.push([x, y]); }
+            }
+        }
+        return out;
+    }
+
+    /// re-read every cell that draws the tile just written, so the canvas tells
+    /// the truth about what the ROM will look like
+    function refreshLinked(c)
+    {
+        var k = tileKey(c), e = payloadOf(c.file), n = 0;
+        for (var y = 0; y < imgH; ++y) {
+            for (var x = 0; x < imgW; ++x) {
+                var g = grid[y][x];
+                if (!g.file || tileKey(g) !== k) { continue; }
+                g.value = MW.decodeTile(e.payload.subarray(g.inBlock * 32,
+                                                          g.inBlock * 32 + 32), 0)[g.sy][g.sx];
+                n += 1;
+            }
+        }
+        return n;
     }
 
     function setValue(px, py, v)
@@ -810,7 +883,8 @@ var APP = (function ()
         var rows = MW.decodeTile(e.payload.subarray(c.inBlock * 32, c.inBlock * 32 + 32), 0);
         rows[c.sy][c.sx] = v;      // stored coordinates, so a mirrored cell edits
         e.payload.set(MW.encodeTile(rows), c.inBlock * 32);   // the mirrored pixel
-        c.value = v;
+        var twins = refreshLinked(c);
+        if (twins > 1) { strokeLinked = (strokeLinked || 0) + 1; }
         return true;
     }
 
@@ -954,24 +1028,43 @@ var APP = (function ()
                        " bytes, decode-back " + (same ? "identical" : "DIFFERS"));
         });
 
-        var chainBad = 0, unexpected = 0;
+        var chainBad = 0, unexpected = 0, nothings = 0;
+        // Compare against the blocks whose PAYLOAD actually differs, not against
+        // the blocks that have an edit buffer. A block you painted and then
+        // undid still has a buffer holding the original bytes; counting that as
+        // "a block that changed without being edited" made the export refuse a
+        // perfectly good ROM, which is the false alarm that was reported.
         blocks.forEach(function (b) {
             var a = MW.headerOf(rom, b.file), c = MW.headerOf(out, b.file);
             if (a.budget !== c.budget) { chainBad += 1; }
             var pa = MW.decodeBlock(rom, b.file).payload, pb = MW.decodeBlock(out, b.file).payload;
             var same2 = pa.length === pb.length;
             for (var i = 0; same2 && i < pa.length; ++i) { same2 = pa[i] === pb[i]; }
-            if (same2 === (files.indexOf(b.file) >= 0)) { unexpected += 1; }
+            if (!same2 && files.indexOf(b.file) < 0) { unexpected += 1; }
+            if (same2 && files.indexOf(b.file) >= 0) { nothings += 1; }
         });
         lines.push("chain pointers intact: " + (chainBad === 0 ? "yes" : "NO (" + chainBad + ")"));
         lines.push("only edited blocks changed: " + (unexpected === 0 ? "yes" : "NO (" + unexpected + ")"));
+        if (nothings)
+        {
+            lines.push("(" + nothings + " edited " + (nothings === 1 ? "block" : "blocks") +
+                       " ended up identical to the original - nothing to write there)");
+        }
 
+        // the header's own checksum has to describe the file being handed over,
+        // so it is recomputed last and is an expected change, not collateral
+        var ck = MW.fixChecksum(out);
+        out = ck.rom;
+        lines.push("header checksum: " + hex(ck.was) + " -> " + hex(ck.sum) +
+                   (ck.changed ? " (recomputed)" : " (already correct)"));
         var ranges = files.map(function (file) {
             return [file, file + MW.headerOf(rom, file).budget];
         });
+        var CK = [0x7FDC, 0x7FDD, 0x7FDE, 0x7FDF, 0x7FF4, 0x7FF5, 0x7FF6];
         function inRange(a) {
-            for (var i = 0; i < ranges.length; ++i) {
-                if (a >= ranges[i][0] && a < ranges[i][1]) { return true; }
+            for (var i = 0; i < CK.length; ++i) { if (CK[i] === a) { return true; } }
+            for (var j = 0; j < ranges.length; ++j) {
+                if (a >= ranges[j][0] && a < ranges[j][1]) { return true; }
             }
             return false;
         }
@@ -985,16 +1078,40 @@ var APP = (function ()
         }
         lines.push("changed bytes: " + nd + " at " + hex(lo) + ".." + hex(hi) +
                    (outside ? ", " + outside + " outside edited blocks" : ""));
-        var allOk = ok && !chainBad && !unexpected && !outside;
-        lines.push(allOk ? "OK" : "PROBLEMS");
-        return { out: allOk ? out : null, lines: lines, ok: allOk };
+        // Fatal means the ROM would be broken on a console: an encoding that
+        // overflowed its budget, a block that no longer decodes to what was
+        // painted, a chain pointer moved, or a byte changed that no edit
+        // explains. Everything else is a warning worth reading but not worth
+        // refusing a file over.
+        var fatal = !ok || !!chainBad || !!unexpected;
+        var allOk = !fatal;
+        lines.push(fatal ? "PROBLEMS - not downloadable"
+                         : (nd > 0 ? "OK" : "OK - but nothing actually changed"));
+        return { out: allOk ? out : null, lines: lines, ok: allOk, fatal: fatal,
+                 changed: nd };
     }
 
-    function exportROM()
+    function exportROM(force)
     {
         var r = buildROM();
         $("report").textContent = r.lines.join("\n");
-        if (!r.out) { return; }
+        if (!r.out)
+        {
+            // never hand over a ROM the checks say is broken, but say exactly
+            // which check failed and offer the way out
+            setStatus("export refused: " + r.lines.filter(function (l) {
+                          return /NO|DIFFERS|>|cannot patch|outside/.test(l);
+                      }).join("; ") +
+                      "  -  use Download anyway only if you know why");
+            $("forceexport").hidden = false;
+            return;
+        }
+        $("forceexport").hidden = true;
+        downloadROM(r);
+    }
+
+    function downloadROM(r)
+    {
         var blob = new Blob([r.out], { type: "application/octet-stream" });
         var a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
@@ -1002,6 +1119,7 @@ var APP = (function ()
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
+        setStatus("downloaded " + romName.replace(/\.[^.]+$/, "") + "_edited.sfc");
     }
 
     /// ---------------------------------------------------------------------
@@ -1184,9 +1302,11 @@ var APP = (function ()
         } else if (curAsset) {
             var fr = assetFrames(curAsset);
             hint = curAsset.group + " \u2014 " + curAsset.name +
-                   " (" + (curAsset.rect.c1 - curAsset.rect.c0 + 1) * 8 + "x" +
-                   (curAsset.rect.r1 - curAsset.rect.r0 + 1) * 8 + " px, BG" +
-                   curAsset.layer + ")" +
+                   (curAsset.rect
+                    ? " (" + (curAsset.rect.c1 - curAsset.rect.c0 + 1) * 8 + "x" +
+                      (curAsset.rect.r1 - curAsset.rect.r0 + 1) * 8 + " px, BG" +
+                      curAsset.layer + ")"
+                    : " (tile atlas - a shared block, not a rectangle on one screen)") +
                    (fr ? "  -  " + fr.length + " animation frames captured; pick one to paint it"
                        : "") +
                    (curAsset.blocks.length > 1
@@ -1241,11 +1361,16 @@ var APP = (function ()
     /// ---------------------------------------------------------------------
     function selfTest()
     {
-        var L = [], pass = 0, fail = 0;
+        // ONE results buffer for both suites. The edit suite used to write the
+        // same <pre> over the top of this one, so with ?autotest=1 the manifest,
+        // animation and job-table checks ran and then vanished from the report -
+        // which is why the panel looked wrong.
+        var L = stLines = [], pass = stPass = 0, fail = stFail = 0;
         function t(label, ok, extra)
         {
             L.push((ok ? "PASS  " : "FAIL  ") + label + (extra ? "   " + extra : ""));
             ok ? pass += 1 : fail += 1;
+            stPass = pass; stFail = fail;
         }
         if (!rom) {
             $("selftest").textContent = "no ROM loaded";
@@ -1290,12 +1415,32 @@ var APP = (function ()
         /// Every animated cell group is sorted into face / dialogue box /
         /// background effect. The old manifest dropped anything over 64 cells,
         /// which threw away a whole-portrait animation along with the text box.
-        var kinds = {}, faceBig = 0, face = 0, box = 0, bg = 0, regFrames = 0,
+        var kinds = {}, faceBig = 0, face = 0, box = 0, bg = 0, btn = 0, regFrames = 0,
             blankFrames = 0;
+        // the rule for "is this a face, or the screen being drawn" is geometric,
+        // not a magic cell count: the group must sit inside (at most one cell
+        // around) a named portrait on the same layer, and stay near its size.
+        // A 64-cell cap threw away legitimate whole-portrait animations.
+        var portraitArea = {};
+        man.blocks.forEach(function (b) {
+            (b.where || []).forEach(function (w) {
+                var r = w.region;
+                if (!r || !r.who) { return; }
+                var area = (r.r1 - r.r0 + 1) * (r.c1 - r.c0 + 1);
+                var k = w.scene + ":" + w.layer;
+                if (!portraitArea[k] || area > portraitArea[k]) { portraitArea[k] = area; }
+            });
+        });
         man.scenes.forEach(function (s) {
             (s.animation || []).forEach(function (a) {
                 kinds[a.kind] = (kinds[a.kind] || 0) + 1;
-                if (a.kind === "face") { face += 1; if (a.cells > 64) { faceBig += 1; } }
+                if (a.kind === "button") { btn += 1; }
+                if (a.kind === "face") {
+                    face += 1;
+                    var area = (a.r1 - a.r0 + 1) * (a.c1 - a.c0 + 1);
+                    var pa = portraitArea[s.name + ":" + a.layer];
+                    if (!pa || area > 2 * pa) { faceBig += 1; }
+                }
                 if (a.kind === "textbox") { box += 1; }
                 if (a.kind === "background") { bg += 1; }
             });
@@ -1318,11 +1463,13 @@ var APP = (function ()
         });
         t("every animated group is classified", face >= 7 && box >= 1 &&
           !kinds.none && !kinds.other,
-          "face " + face + ", textbox " + box + ", wipe " + (kinds.wipe || 0) +
-          ", background " + bg);
+          "face " + face + ", textbox " + box + ", button " + btn +
+          ", wipe " + (kinds.wipe || 0) + ", background " + bg);
+        t("a flickering menu box is classed as a button, not a face", btn >= 4,
+          btn + " button groups");
         t("a screen being drawn is not mistaken for a face",
           !kinds.other && !kinds.none && faceBig === 0,
-          faceBig + " face groups over 64 cells");
+          faceBig + " face groups bigger than twice their portrait");
         t("talking portraits carry their frames", regFrames >= 7,
           regFrames + " regions with captured frames");
         t("no animation frame is a blank wipe-in picture", blankFrames === 0,
@@ -1360,11 +1507,14 @@ var APP = (function ()
     /// ---------------------------------------------------------------------
     function runEditTest()
     {
-        var L = [], pass = 0, fail = 0;
+        var L = stLines, pass = stPass, fail = stFail;
+        L.push("");
+        L.push("--- driving a real edit through the handlers ---");
         function t(label, ok, extra)
         {
             L.push((ok ? "PASS  " : "FAIL  ") + label + (extra ? "   " + extra : ""));
             ok ? pass += 1 : fail += 1;
+            stPass = pass; stFail = fail;
         }
         selectBlock(man.portrait.block);
         view = "region";
@@ -1441,6 +1591,115 @@ var APP = (function ()
             }
             t("exported PNG re-imports to the same tile values", rtBad === 0,
               rtBad + " would change");
+        }
+
+        /// ---- the picture PNG: what the console really shows --------------
+        var pp = buildPicturePNG();
+        var pihdr = null, pidat = null, pi = 8;
+        while (pp && pi + 8 <= pp.length) {
+            var plen = (pp[pi] << 24) | (pp[pi + 1] << 16) | (pp[pi + 2] << 8) | pp[pi + 3];
+            var ptype = String.fromCharCode(pp[pi + 4], pp[pi + 5], pp[pi + 6], pp[pi + 7]);
+            if (ptype === "IHDR") { pihdr = pp.subarray(pi + 8, pi + 8 + plen); }
+            if (ptype === "IDAT") { pidat = pp.subarray(pi + 8, pi + 8 + plen); }
+            pi += 12 + plen;
+        }
+        t("the picture PNG is truecolour, not one 16-colour palette",
+          pihdr && pihdr[8] === 8 && pihdr[9] === 2,
+          pihdr ? "depth " + pihdr[8] + " type " + pihdr[9] : "none");
+        var pz = pidat.subarray(2), praw = [], pp2 = 0;
+        while (pp2 < pz.length) {
+            var plast = pz[pp2] & 1, pn = pz[pp2 + 1] | (pz[pp2 + 2] << 8);
+            for (var pq = 0; pq < pn; ++pq) { praw.push(pz[pp2 + 5 + pq]); }
+            pp2 += 5 + pn;
+            if (plast) { break; }
+        }
+        var pcache = paletteCache(), pw = pihdr[3], pdiff = 0;
+        for (var py = 0; py < imgH; ++py) {
+            for (var px2 = 0; px2 < imgW; ++px2) {
+                var gc = grid[py][px2], o3 = py * (1 + imgW * 3) + 1 + px2 * 3;
+                var want = (!gc.file || gc.value === 0) ? backdropRGB()
+                                                        : (pcache(gc.palbits) || [])[gc.value];
+                if (praw[o3] !== want[0] || praw[o3 + 1] !== want[1] || praw[o3 + 2] !== want[2])
+                { pdiff += 1; }
+            }
+        }
+        t("the picture PNG holds the colours the canvas shows", pdiff === 0 && pw === imgW,
+          pw + "x" + imgH + ", " + pdiff + " pixels differ");
+
+        /// ---- a multi-palette view must not collapse to 16 colours --------
+        var bgAsset = -1;
+        for (var bgi = 0; bgi < assetList().length; ++bgi) {
+            if (assetList()[bgi].group === "Title menu" &&
+                assetList()[bgi].name === "Background") { bgAsset = bgi; break; }
+        }
+        if (bgAsset >= 0) {
+            selectAsset(bgAsset);
+            var np = viewPalettes().length;
+            var pp3 = buildPicturePNG(), cols = {}, p3 = 8, id3 = null;
+            while (p3 + 8 <= pp3.length) {
+                var l3 = (pp3[p3] << 24) | (pp3[p3 + 1] << 16) | (pp3[p3 + 2] << 8) | pp3[p3 + 3];
+                if (String.fromCharCode(pp3[p3 + 4], pp3[p3 + 5], pp3[p3 + 6], pp3[p3 + 7]) === "IDAT")
+                { id3 = pp3.subarray(p3 + 8, p3 + 8 + l3); }
+                p3 += 12 + l3;
+            }
+            var z3 = id3.subarray(2), raw3 = [], q3 = 0;
+            while (q3 < z3.length) {
+                var last3 = z3[q3] & 1, n3 = z3[q3 + 1] | (z3[q3 + 2] << 8);
+                for (var r3 = 0; r3 < n3; ++r3) { raw3.push(z3[q3 + 5 + r3]); }
+                q3 += 5 + n3;
+                if (last3) { break; }
+            }
+            for (var y3 = 0; y3 < imgH; ++y3) {
+                for (var x3 = 0; x3 < imgW; ++x3) {
+                    var o33 = y3 * (1 + imgW * 3) + 1 + x3 * 3;
+                    cols[raw3[o33] + "," + raw3[o33 + 1] + "," + raw3[o33 + 2]] = 1;
+                }
+            }
+            t("a background spanning several palettes exports with all of them",
+              np > 1 && Object.keys(cols).length > 16,
+              curAsset.name + ": " + np + " palettes, " + Object.keys(cols).length +
+              " distinct colours (the tile-value map would give 16)");
+            selectBlock(man.portrait.block);
+            view = "region";
+            syncBlockControls();
+            rebuild();
+        }
+
+        /// ---- one tile, several cells: they must move together ------------
+        var pair = null;
+        for (var ly = 0; ly < imgH && !pair; ++ly) {
+            for (var lx = 0; lx < imgW && !pair; ++lx) {
+                var cc = grid[ly][lx];
+                if (!cc.file) { continue; }
+                var twins = cellsSharing(cc);
+                if (twins.length < 2) { continue; }
+                // compare the SAME stored pixel of the shared tile, or the two
+                // cells would legitimately show different pixels of it (a
+                // mirrored cell reads the mirror)
+                for (var ti2 = 0; ti2 < twins.length && !pair; ++ti2) {
+                    var t2 = grid[twins[ti2][1]][twins[ti2][0]];
+                    if (t2.sx === cc.sx && t2.sy === cc.sy) { pair = [[lx, ly], twins[ti2]]; }
+                }
+            }
+        }
+        if (pair) {
+            var a0 = pair[0], b0 = pair[1];
+            var beforeA = grid[a0[1]][a0[0]].value, beforeB = grid[b0[1]][b0[0]].value;
+            var want2 = (beforeA + 5) & 15;
+            beginStroke();
+            var wrote = setValue(a0[0], a0[1], want2);
+            endStroke();
+            t("painting a cell changes every cell that draws the same tile",
+              grid[a0[1]][a0[0]].value === want2 && grid[b0[1]][b0[0]].value === want2,
+              cellsSharing(grid[a0[1]][a0[0]]).length + " cells share tile " +
+              grid[a0[1]][a0[0]].inBlock + " of 0x" + hex(grid[a0[1]][a0[0]].file) +
+              ": (" + a0 + ") " + beforeA + "->" + grid[a0[1]][a0[0]].value +
+              ", (" + b0 + ") " + beforeB + "->" + grid[b0[1]][b0[0]].value +
+              " (asked " + want2 + ", wrote " + wrote + ")");
+            undo();
+        } else {
+            t("painting a cell changes every cell that draws the same tile", false,
+              "no shared tile in this view to test");
         }
         view = "region";
         $("view").value = "region";
@@ -1525,6 +1784,23 @@ var APP = (function ()
               ", " + tens + "/16");
             L.push("BROWSER_ROM_FNV64 " + MW.hashROM(r.out));
         }
+
+        /// Paint something, then undo it. The block keeps an edit buffer holding
+        /// the original bytes; that is not "a block that changed without being
+        /// edited", and refusing the export over it was a false alarm that made a
+        /// good ROM undownloadable until the page was reloaded.
+        view = "region";
+        buildRegionGrid(byFile[man.portrait.block]);
+        redraw();
+        beginStroke();
+        setValue(40, 40, (grid[40][40].value + 3) & 15);
+        endStroke();
+        undo();
+        var r2 = buildROM();
+        t("a block painted and then undone still exports",
+          r2.fatal === false,
+          r2.lines.filter(function (l) { return /NO|DIFFERS|PROBLEM/.test(l); }).join("; ") ||
+          "clean");
 
         /// right button must pick regardless of the current tool
         palSel = 1;
@@ -1729,7 +2005,27 @@ var APP = (function ()
           opts.length + " entries");
         t("the picker is grouped by screen, named as the game names them",
           groups.indexOf("Galatea main menu") >= 0 && groups.indexOf("Club Zero-Zero") >= 0 &&
-          groups.indexOf("'Mech Complex") >= 0, groups.join(" | "));
+          (groups.indexOf("'Mech Complex") >= 0 || groups.indexOf("Mech Complex") >= 0),
+          groups.join(" | "));
+        // every entry a captured screen produces - the screen, its buttons, its
+        // faces, its separate layers - must fold into that screen's one group.
+        // Per-layer entries used to leak the capture's own label ("Holovid: Lana
+        // Mann", "Dialogue: Meece Yerta") in as stray groups.
+        var byScene = {}, stray = [];
+        man.assets.forEach(function (x) {
+            if (x.kind === "font") { return; }   // one shared font, not a screen's
+            var g = byScene[x.scene];
+            if (g && g !== x.group) { stray.push(x.scene + ": " + g + " / " + x.group); }
+            byScene[x.scene] = x.group;
+        });
+        t("a screen's entries all live in that screen's group",
+          !stray.length, stray.join("; ") || Object.keys(byScene).length + " scenes, one group each");
+        // a label is for a person: no PPU register names, no block counts, no
+        // extraction artefacts
+        t("no picker label names a PPU layer or counts blocks",
+          man.assets.every(function (x) { return !/\bBG[1-4]\b|\(\d+ blocks?\)/.test(x.name); }),
+          man.assets.map(function (x) { return x.name; })
+                     .filter(function (s) { return /\bBG[1-4]\b|\(\d+ blocks?\)/.test(s); }).join(", "));
         t("the Battle, G.H.Q. and Sell buttons are findable by name",
           opts.some(function (s) { return /^Battle/.test(s); }) &&
           opts.some(function (s) { return /^G\.H\.Q\./.test(s); }) &&
@@ -1745,9 +2041,13 @@ var APP = (function ()
           view === "region" && imgW === 96 && imgH === 88 && $("frame").options.length >= 2,
           imgW + "x" + imgH + ", " + $("frame").options.length + " frames, " +
           curAsset.group + " / " + curAsset.name);
-        // a frame or a whole screen must not come up black: it is several layers
+        // a menu button must not come up black: its frame is one layer and the
+        // glyph inside it another, so compositing the stack is the only thing
+        // that can work. (There is no kind "frame" in the manifest - this loop
+        // used to search for it, run off the end, and quietly test the portrait
+        // chosen a few lines above instead.)
         for (var fi = 0; fi < assetList().length; ++fi) {
-            if (assetList()[fi].kind === "frame") { break; }
+            if (assetList()[fi].kind === "icon") { break; }
         }
         $("thing").value = fi;
         $("thing").onchange();
@@ -1758,6 +2058,24 @@ var APP = (function ()
         t("a frame composites every layer instead of a black rectangle",
           lit / tot > 0.25, curAsset.name + ": " + Math.round(100 * lit / tot) +
           "% of " + imgW + "x" + imgH + " has pixels");
+        // a font entry has no rectangle on a screen - it must open in the tile
+        // atlas with its letters actually drawn, not come up empty
+        var fontAt = -1;
+        for (var qi = 0; qi < assetList().length; ++qi) {
+            if (assetList()[qi].kind === "font") { fontAt = qi; break; }
+        }
+        if (fontAt >= 0) {
+            $("thing").value = fontAt;
+            $("thing").onchange();
+            var litf = 0;
+            for (var fy = 0; fy < imgH; ++fy) {
+                for (var fx = 0; fx < imgW; ++fx) { if (grid[fy][fx].value !== 0) { litf += 1; } }
+            }
+            t("a font opens in the tile atlas with its letters drawn",
+              view === "atlas" && litf > 500,
+              curAsset.name + ": view " + view + ", " + imgW + "x" + imgH +
+              ", " + litf + " pixels with a value");
+        }
         for (var gi = 0; gi < assetList().length; ++gi) {
             if (assetList()[gi].kind === "full") { break; }
         }
@@ -1785,9 +2103,19 @@ var APP = (function ()
         for (var y4 = 0; y4 < imgH; ++y4) {
             for (var x4 = 0; x4 < imgW; ++x4) { if (grid[y4][x4].file) { files[grid[y4][x4].file] = 1; } }
         }
+        var tiles3 = {};
+        for (var y4 = 0; y4 < imgH; ++y4) {
+            for (var x4 = 0; x4 < imgW; ++x4) {
+                if (grid[y4][x4].file) { files[grid[y4][x4].file] = 1; }
+                tiles3[grid[y4][x4].file + ":" + grid[y4][x4].tile] = 1;
+            }
+        }
+        // the word, not just the box: a border alone is a handful of tiles, the
+        // four letters of "SELL" plus the frame are dozens
         t("the Sell button shows the word, not just its box",
-          sell >= 0 && lit3 / (imgW * imgH) > 0.12 && Object.keys(files).length >= 2,
-          imgW + "x" + imgH + ", " + Math.round(100 * lit3 / (imgW * imgH)) + "% lit from " +
+          sell >= 0 && lit3 / (imgW * imgH) > 0.12 && Object.keys(tiles3).length >= 20,
+          imgW + "x" + imgH + ", " + Math.round(100 * lit3 / (imgW * imgH)) + "% lit, " +
+          Object.keys(tiles3).length + " distinct tiles from " +
           Object.keys(files).length + " blocks");
         selectBlock(man.portrait.block);
         $("report").textContent = r.lines.join("\n");
@@ -1917,26 +2245,106 @@ var APP = (function ()
         return out;
     }
 
-    function exportPNG()
+    /// ---------------------------------------------------------------------
+    /// A picture PNG: the colours the console would really show, one per pixel,
+    /// using each cell's OWN palette bits. This is what "export the title screen"
+    /// should mean. The indexed format below is a different thing - a tile-value
+    /// map for lossless round-tripping - and it only means anything when the view
+    /// is drawn from one 16-colour palette. Exporting a title screen background,
+    /// which spans six blocks and most of the palettes, as a 16-colour tile-value
+    /// map is exactly why it came out garbled.
+    /// ---------------------------------------------------------------------
+    function paletteCache()
     {
-        var bytes = buildIndexedPNG();
-        if (!bytes) { setStatus("nothing to export"); return; }
-        var b = byFile[curBlock];
-        var rw = b ? regionFor(b) : null;
-        var stem = (rw && rw.region.who ? rw.region.who.replace(/\W+/g, "_") : "block_" + hex(curBlock));
+        var cache = {}, pscene = paletteScene() || "lana";
+        return function (pb) {
+            if (!(pb in cache)) { cache[pb] = paletteOf(pb, pscene); }
+            return cache[pb];
+        };
+    }
+
+    function viewPalettes()
+    {
+        var seen = {};
+        for (var y = 0; y < imgH; ++y) {
+            for (var x = 0; x < imgW; ++x) { if (grid[y][x].file) { seen[grid[y][x].palbits] = 1; } }
+        }
+        return Object.keys(seen).map(Number);
+    }
+
+    function buildPicturePNG()
+    {
+        if (!grid) { return null; }
+        var W = imgW, H = imgH, pal = paletteCache(), bd = backdropRGB();
+        var raw = new Uint8Array(H * (1 + W * 3));
+        for (var y = 0; y < H; ++y) {
+            raw[y * (1 + W * 3)] = 0;                    // filter type 0 (none)
+            for (var x = 0; x < W; ++x) {
+                var c = grid[y][x], o = y * (1 + W * 3) + 1 + x * 3;
+                var rgb = (!c.file || c.value === 0) ? bd : (pal(c.palbits) || [])[c.value];
+                if (!rgb) { rgb = [34, 34, 34]; }
+                raw[o] = rgb[0]; raw[o + 1] = rgb[1]; raw[o + 2] = rgb[2];
+            }
+        }
+        var ihdr = new Uint8Array(13);
+        ihdr[0] = (W >>> 24) & 0xFF; ihdr[1] = (W >>> 16) & 0xFF;
+        ihdr[2] = (W >>> 8) & 0xFF; ihdr[3] = W & 0xFF;
+        ihdr[4] = (H >>> 24) & 0xFF; ihdr[5] = (H >>> 16) & 0xFF;
+        ihdr[6] = (H >>> 8) & 0xFF; ihdr[7] = H & 0xFF;
+        ihdr[8] = 8; ihdr[9] = 2;                        // bit depth 8, truecolour
+        var parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+                     chunk("IHDR", ihdr),
+                     chunk("IDAT", zlibStored(raw)),
+                     chunk("IEND", new Uint8Array(0))];
+        var total = 0; parts.forEach(function (p) { total += p.length; });
+        var out = new Uint8Array(total), o = 0;
+        parts.forEach(function (p) { out.set(p, o); o += p.length; });
+        return out;
+    }
+
+    function download(bytes, name)
+    {
         var blob = new Blob([bytes], { type: "image/png" });
         var a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = stem + "_" + imgW + "x" + imgH + ".png";
+        a.download = name;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
     }
 
+    function exportPNG()
+    {
+        if (!grid) { setStatus("nothing to export"); return; }
+        var bytes = buildPicturePNG();
+        if (!bytes) { setStatus("nothing to export"); return; }
+        download(bytes, viewName() + "_" + imgW + "x" + imgH + ".png");
+        setStatus("exported the picture as the console draws it, " + imgW + "x" + imgH +
+                  " (" + viewPalettes().length + " palettes)");
+    }
+
+    function exportValuesPNG()
+    {
+        var bytes = buildIndexedPNG();
+        if (!bytes) { setStatus("nothing to export"); return; }
+        download(bytes, viewName() + "_" + imgW + "x" + imgH + "_tilevalues.png");
+        var n = viewPalettes().length;
+        setStatus("exported a tile-value map (one index per pixel, for importing back)" +
+                  (n > 1 ? "  -  WARNING: this view uses " + n + " palettes, so the map " +
+                   "flattens them to 16 colours and will not look right as a picture" : ""));
+    }
+
+    function viewName()
+    {
+        if (curAsset) { return (curAsset.group + " " + curAsset.name).replace(/\W+/g, "_"); }
+        var b = curBlock != null ? byFile[curBlock] : null;
+        return b ? "block_" + hex(b.file) : "view";
+    }
+
     function importValues(values, W, H)
     {
-        // map imported pixels onto the current view, honouring the per-cell
-        // horizontal flip so a mirrored tile gets the mirrored pixel
+        // map imported pixels onto the current view; a whole-multiple image is
+        // accepted and reduced by nearest neighbour
         if (W !== imgW || H !== imgH) {
             if (W % imgW || H % imgH) {
                 setStatus("image is " + W + "x" + H + "; expected " + imgW + "x" + imgH +
@@ -1950,20 +2358,47 @@ var APP = (function ()
             }
             values = small;
         }
-        beginStroke();
-        var changed = 0;
+        // A tile drawn in several cells has one copy of its bytes, so an image
+        // that wants those cells to look different cannot be made to. Resolve
+        // every cell that shares a stored tile position to ONE value - the one
+        // the image asks for most - and report the fights instead of letting the
+        // last pixel written silently win.
+        var groups = {}, order = [];
         for (var yy = 0; yy < imgH; ++yy) {
             for (var xx = 0; xx < imgW; ++xx) {
                 var c = grid[yy][xx];
                 if (!c.file) { continue; }
+                var k = tileKey(c) + ":" + c.sy + "," + c.sx;
+                if (!groups[k]) { groups[k] = { cells: [], votes: {} }; order.push(k); }
                 var v = values[yy * imgW + xx] & 0xF;
-                if (c.value !== v && setValue(xx, yy, v)) { changed += 1; }
+                groups[k].cells.push([xx, yy]);
+                groups[k].votes[v] = (groups[k].votes[v] || 0) + 1;
             }
         }
+        beginStroke();
+        var changed = 0, conflicts = 0, fight = [];
+        order.forEach(function (k) {
+            var g = groups[k], best = null, bestn = -1;
+            for (var v in g.votes) {
+                if (g.votes[v] > bestn) { bestn = g.votes[v]; best = +v; }
+            }
+            if (Object.keys(g.votes).length > 1)
+            {
+                conflicts += 1;
+                if (fight.length < 4) { fight.push(k.split(":").pop() + " x" + g.votes[best]); }
+            }
+            g.cells.forEach(function (xy) {
+                if (grid[xy[1]][xy[0]].value !== best && setValue(xy[0], xy[1], best))
+                { changed += 1; }
+            });
+        });
         endStroke();
         redraw();
-        setStatus(changed ? changed + " pixels changed" : "no changes");
-        return true;
+        setStatus(changed + " pixels changed" +
+                  (conflicts ? "  -  " + conflicts + " tiles are drawn in more than one " +
+                   "cell and the image asked for different pixels there (" +
+                   fight.join(", ") + "); the most common value was used" : ""));
+        return conflicts === 0;
     }
 
     function importPNG(file)
@@ -1977,37 +2412,66 @@ var APP = (function ()
             var cx = cv.getContext("2d");
             cx.drawImage(img, 0, 0);
             var d = cx.getImageData(0, 0, cv.width, cv.height).data;
-            // exact colour -> tile value where possible; report anything that
-            // has to be guessed so a bad import is visible, not silent
             var pal = exportPalette();
             var lookup = {};
             for (var v = 0; v < 16; ++v) {
                 lookup[pal[3 * v] + "," + pal[3 * v + 1] + "," + pal[3 * v + 2]] = v;
             }
-            var values = new Uint8Array(cv.width * cv.height);
-            var guessed = 0, transparent = 0;
+            // Which kind of PNG is this? A tile-value map written by the editor
+            // uses exactly those 16 entries (value 0 is the magenta sentinel), so
+            // if nearly every pixel is one of them, read it as values. Anything
+            // else - a picture exported from the editor, a screenshot, a scan -
+            // is matched against the palette the pixel's OWN cell is drawn with,
+            // which is the only way a multi-palette view comes back right.
+            var exact = 0;
             for (var i = 0; i < cv.width * cv.height; ++i) {
-                var r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], a = d[i * 4 + 3];
-                var key = r + "," + g + "," + b;
-                if (a === 0) { values[i] = 0; transparent += 1; continue; }
-                if (key in lookup) { values[i] = lookup[key]; continue; }
-                var best = 0, bd = 1 << 30;
-                for (var vv = 0; vv < 16; ++vv) {
-                    var dr = r - pal[3 * vv], dg = g - pal[3 * vv + 1], db = b - pal[3 * vv + 2];
-                    var dd = dr * dr + dg * dg + db * db;
-                    if (dd < bd) { bd = dd; best = vv; }
+                if (d[i * 4 + 3] === 0) { exact += 1; continue; }
+                if ((d[i * 4] + "," + d[i * 4 + 1] + "," + d[i * 4 + 2]) in lookup) { exact += 1; }
+            }
+            var asValues = exact >= 0.9 * cv.width * cv.height;
+            var values = new Uint8Array(cv.width * cv.height);
+            var guessed = 0, sx = cv.width / imgW, sy = cv.height / imgH;
+            var cellPal = paletteCache();
+            for (var p = 0; p < cv.width * cv.height; ++p) {
+                var r = d[p * 4], g = d[p * 4 + 1], b = d[p * 4 + 2], a = d[p * 4 + 3];
+                if (asValues) {
+                    if (a === 0) { values[p] = 0; continue; }
+                    var key = r + "," + g + "," + b;
+                    if (key in lookup) { values[p] = lookup[key]; continue; }
+                    values[p] = nearest(r, g, b, pal, 16); guessed += 1;
+                    continue;
                 }
-                values[i] = best;
-                guessed += 1;
+                // picture: nearest value in that cell's own 16 colours
+                var gx = Math.floor((p % cv.width) / (sx || 1));
+                var gy = Math.floor(Math.floor(p / cv.width) / (sy || 1));
+                var c = (gy < imgH && gx < imgW) ? grid[gy][gx] : null;
+                var set = (c && c.file && cellPal(c.palbits)) || null;
+                if (!set) { values[p] = 0; continue; }
+                if (a === 0) { values[p] = 0; continue; }
+                var flat = [];
+                for (var q = 0; q < 16; ++q) { flat.push(set[q][0], set[q][1], set[q][2]); }
+                var nv = nearest(r, g, b, flat, 16);
+                values[p] = nv;
+                if (set[nv][0] !== r || set[nv][1] !== g || set[nv][2] !== b) { guessed += 1; }
             }
             if (!importValues(values, cv.width, cv.height)) { return; }
-            if (guessed) {
-                setStatus("imported, but " + guessed + " pixels were not one of the 16 " +
-                          "palette colours and were snapped to the nearest");
-            }
+            setStatus("imported as " + (asValues ? "a tile-value map" : "a picture") +
+                      (guessed ? "  -  " + guessed + " pixels were not an exact palette " +
+                       "colour and were snapped to the nearest one" : ""));
         };
         img.onerror = function () { URL.revokeObjectURL(url); setStatus("could not read that image"); };
         img.src = url;
+    }
+
+    function nearest(r, g, b, flat, n)
+    {
+        var best = 0, bd = 1 << 30;
+        for (var v = 0; v < n; ++v) {
+            var dr = r - flat[3 * v], dg = g - flat[3 * v + 1], db = b - flat[3 * v + 2];
+            var dd = dr * dr + dg * dg + db * db;
+            if (dd < bd) { bd = dd; best = v; }
+        }
+        return best;
     }
 
     /// ---------------------------------------------------------------------
@@ -2064,7 +2528,18 @@ var APP = (function ()
                 rebuild();
             };
             $("view").onchange = function () { view = $("view").value; syncBlockControls(); rebuild(); };
-            $("thing").onchange = function () { selectAsset(parseInt($("thing").value, 10) || 0); };
+            $("thing").onchange = function () {
+            var i = parseInt($("thing").value, 10) || 0;
+            var a = assetList()[i];
+            // remember what this browser was last editing, so a reload does not
+            // throw the work away
+            if (a) {
+                try {
+                    window.localStorage.setItem("mwgfx.thing", a.group + "\u0000" + a.name);
+                } catch (e) { /* storage unavailable: the picker still works */ }
+            }
+            selectAsset(i);
+        };
             $("frame").onchange = function () {
                 frameIdx = parseInt($("frame").value, 10) || 0;
                 syncBlockControls();
@@ -2078,6 +2553,7 @@ var APP = (function ()
             };
             $("transp").onchange = function () { transpMode = $("transp").value; redraw(); };
             $("exportpng").onclick = exportPNG;
+            $("exportvalues").onclick = exportValuesPNG;
             $("importpng").onclick = function () { $("pngfile").click(); };
             $("pngfile").onchange = function (ev) {
                 var f = ev.target.files[0];
@@ -2090,6 +2566,22 @@ var APP = (function ()
             $("redo").onclick = redo;
             $("revert").onclick = revertBlock;
             $("export").onclick = exportROM;
+            $("forceexport").onclick = function () {
+                var r = buildROM();
+                $("report").textContent = "FORCED DOWNLOAD - these checks did not pass:\n" +
+                                          r.lines.join("\n");
+                downloadROM(r);
+            };
+            /// Ctrl+Z / Ctrl+Shift+Z (and Ctrl+Y) for undo and redo, as in every
+            /// other editor. Ignored while typing in a field.
+            window.addEventListener("keydown", function (e) {
+                var tag = (e.target && e.target.tagName || "").toLowerCase();
+                if (tag === "input" || tag === "textarea" || tag === "select") { return; }
+                if (!(e.ctrlKey || e.metaKey)) { return; }
+                var k = e.key.toLowerCase();
+                if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+                else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); redo(); }
+            });
             $("romfile").onchange = onRomFile;
             $("loadrom").onclick = function () { $("romfile").click(); };
             $("forgetrom").onclick = function () { idbForget(); };

@@ -404,11 +404,60 @@ var MW = (function ()
         return s;
     }
 
+    /// ----------------------------------------------------------------------
+    /// Header checksum, LoROM mapheader at $7FC0.
+    ///
+    ///   $7FDC  checksum, old, 8 bit        $7FDE  its complement, 8 bit
+    ///   $7FDD  checksum, new, 8 bit        $7FDF  its complement, 8 bit
+    ///   $7FF4  checksum, old, 8 bit
+    ///   $7FF5  checksum, new, 16 bit, high byte
+    ///   $7FF6  checksum, new, 16 bit, low byte
+    ///
+    /// The 16-bit value is the sum of every byte in the file with those seven
+    /// bytes read as zero. A patcher that changes bytes and leaves the header
+    /// alone hands out a file whose header describes some other file: emulators
+    /// shrug, flash carts and copiers do not.
+    ///
+    /// Measured here, not assumed: MechWarrior (USA) ships $7FDC..$7FDF =
+    /// 7A D0 85 2F, and the sum of all its bytes is 0x2F85. No standard
+    /// combination of range, zeroed fields and byte/word order reproduces the
+    /// shipped pair, so the shipped value follows no rule anyone can re-derive.
+    /// Recomputing it is therefore a correction, not a restoration - and it
+    /// changes the file's hash, which is enough to invalidate every save state
+    /// locked to it.
+    /// ----------------------------------------------------------------------
+    var CK_FIELDS = [0x7FDC, 0x7FDD, 0x7FDE, 0x7FDF, 0x7FF4, 0x7FF5, 0x7FF6];
+
+    function checksumOf(rom)
+    {
+        var sum = 0, skip = {};
+        for (var i = 0; i < CK_FIELDS.length; ++i) { skip[CK_FIELDS[i]] = 1; }
+        for (var k = 0; k < rom.length; ++k) {
+            if (!skip[k]) { sum = (sum + rom[k]) & 0xFFFF; }
+        }
+        return sum;
+    }
+
+    function fixChecksum(rom)
+    {
+        var out = new Uint8Array(rom);
+        var sum = checksumOf(out);
+        var was = (rom[0x7FF5] << 8 | rom[0x7FF6]) >>> 0;
+        var c8 = sum & 0xFF;
+        out[0x7FDC] = c8;  out[0x7FDD] = c8;
+        out[0x7FDE] = (0xFF - c8) & 0xFF; out[0x7FDF] = (0xFF - c8) & 0xFF;
+        out[0x7FF4] = c8;
+        out[0x7FF5] = (sum >> 8) & 0xFF; out[0x7FF6] = sum & 0xFF;
+        return { rom: out, sum: sum, was: was, changed: sum !== was };
+    }
+
     return {
         decodeBlock: decodeBlock,
         encodeBlock: encodeBlock,
         optimalParse: optimalParse,
         patchBlock: patchBlock,
+        checksumOf: checksumOf,
+        fixChecksum: fixChecksum,
         headerOf: headerOf,
         decodeTile: decodeTile,
         encodeTile: encodeTile,

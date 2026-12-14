@@ -46,10 +46,12 @@
 	<button id=redo>Redo</button>
 	<button id=revert>Revert</button>
 	<span class=sep></span>
-	<button id=exportpng>Export PNG</button>
+	<button id=exportpng title="A normal image: the colours the console really shows, using each cell's own palette">Export picture</button>
+	<button id=exportvalues title="One index per pixel = that pixel's 4bpp tile value, in one 16-colour palette. Only meaningful when the view uses a single palette; use it to send graphics back">Export tile values</button>
 	<button id=importpng>Import PNG</button>
 	<input type=file id=pngfile accept="image/png" hidden>
 	<button id=export class=primary disabled>Verify &amp; download</button>
+	<button id=forceexport hidden title="Hand over the file even though the checks complained">Download anyway</button>
 	<span id=status></span>
 </nav>
 
