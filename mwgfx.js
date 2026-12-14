@@ -106,12 +106,12 @@ var MW = (function ()
                 stats.refBytes += t2;
             }
         }
-    return { payload: out, srcEnd: srcEnd, stats: stats };
+        return { payload: out, srcEnd: srcEnd, stats: stats };
     }
 
     function headerOf(rom, off)
     {
-    return {
+        return {
             outLen: rom[off] | (rom[off + 1] << 8),
             budget: (rom[off + 2] | (rom[off + 3] << 8)) + 4,
             bitOff: (rom[off + 4] | (rom[off + 5] << 8)) + 4
@@ -174,7 +174,7 @@ var MW = (function ()
                 cands.push(s);
             }
         }
-    return { ML: ML, SRC: SRC };
+        return { ML: ML, SRC: SRC };
     }
 
     function optimalParse(payload, minlen, maxrun, maxml, limit)
@@ -224,7 +224,7 @@ var MW = (function ()
             i2 = b[1];
         }
         ops.reverse();
-    return { cost: f[n], ops: ops };
+        return { cost: f[n], ops: ops };
     }
 
     function packBits(bits)
@@ -312,7 +312,7 @@ var MW = (function ()
         out[off + 3] = (budget - 4) >> 8;
         out[off + 4] = enc[4];
         out[off + 5] = enc[5];
-    return { rom: out, encoded: enc.length, budget: budget, pad: budget - enc.length,
+        return { rom: out, encoded: enc.length, budget: budget, pad: budget - enc.length,
                  oldLen: old.payload.length };
     }
 

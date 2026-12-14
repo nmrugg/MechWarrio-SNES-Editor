@@ -44,7 +44,7 @@ the art was extracted:
 | G.H.Q. | OK!, Next contract, Previous contract, Negotiate, Info, Save, full screen, background, text and icons |
 | Customize | Next Mech, Heat Sinks, Weapons, Engine, Armor, Jump Jets, Next Mech (static), full screen, background, text and icons |
 | Mech Complex | Reload/Repair, Customize, Buy, Sell, Reload/Repair (static), Sell (static), full screen, background, text and icons |
-| 'Mech status | full screen, background, text and icons |
+| Mech status | full screen, background, text and icons |
 | Holovids and dialogue | Lana Mann, Cearle Jamist, Larman Sholest, Roden Wull, Yerg Gantor, Agent Vermin Minter, Meece Yerta, and each one's full screen |
 | Battle, Practice battle | full screen, background, text and icons |
 | Mission successful / Mission failed | Herras Ragen, full screen, background, text and icons |
@@ -52,7 +52,7 @@ the art was extracted:
 
 A button that can be **absent** from a save - the club's Chat, Holovid and NewsNet
 when nothing is queued, Reload/Repair before a mission has been fought, Sell and
-Next Mech while you own one 'Mech, Battle before a contract is signed - has a
+Next Mech while you own one Mech, Battle before a contract is signed - has a
 second entry named `<button> (static)`, because the nothing-here box is artwork of
 its own and it flickers, so that entry carries frames too.
 
@@ -68,7 +68,7 @@ spans two blocks edits correctly and you never have to work out which block was
 "the" one.
 
 A **button is always its own choice** - four exits on the Galatea menu, four in
-the club, six at G.H.Q., six in the 'Mech customise screen - and a button's
+the club, six at G.H.Q., six in the Mech customise screen - and a button's
 rectangle is exactly the cells that button draws, no blank cell beside it.
 
 **Background** and **Text and icons** are the two layers on their own. Choosing
@@ -76,7 +76,7 @@ one shows only that layer: the menu words without the picture behind them, the
 picture without the words on it. A whole screen or a button composites the stack.
 
 A button that is only showing the "nothing here" static - the club's Chat and
-Holovid boxes when nothing is queued, Next Mech when you own one 'Mech - is
+Holovid boxes when nothing is queued, Next Mech when you own one Mech - is
 labelled as such instead of being presented as artwork.
 
 **Words are not artwork.** Every paragraph in the game is drawn out of one shared
@@ -225,8 +225,8 @@ colour — it did, for all 7744 pixels of the layer the portrait uses.
 110 blocks are listed: 99 because the game was observed loading them, across 29
 captured screens — the attract sequence, the title menu and its sound option, the
 story intro, the practice cockpit, the Galatea menu plain and with a contract
-signed, the 'Mech complex with Sell / with Reload/Repair / with Buy and Sell, the
-customise screen with one 'Mech and with more than one, the club plain, with Chat
+signed, the Mech complex with Sell / with Reload/Repair / with Buy and Sell, the
+customise screen with one Mech and with more than one, the club plain, with Chat
 selected and with Holovid selected, G.H.Q. contracts, seven characters' holovids
 and dialogues, and the mission-outcome screens — and more because the loader's own
 job table says they exist (see *Other characters*).
@@ -234,7 +234,7 @@ job table says they exist (see *Other characters*).
 Of those, 78 have a recorded position in VRAM — which is what makes *Layer as
 drawn* possible for them — and 32 are real but unplaced, so they open in the tile
 atlas with whatever palette you choose. Most of the unplaced ones are the cockpit's
-terrain and enemy-'Mech atlases: that screen runs `BGMODE 0` with extended BG3 and
+terrain and enemy-mech atlases: that screen runs `BGMODE 0` with extended BG3 and
 16x16 tiles, which the placement matcher does not know.
 
 Placement is found by matching a block's decoded bytes against a captured VRAM

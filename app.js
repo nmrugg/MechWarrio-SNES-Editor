@@ -2005,7 +2005,7 @@ var APP = (function ()
           opts.length + " entries");
         t("the picker is grouped by screen, named as the game names them",
           groups.indexOf("Galatea main menu") >= 0 && groups.indexOf("Club Zero-Zero") >= 0 &&
-          (groups.indexOf("'Mech Complex") >= 0 || groups.indexOf("Mech Complex") >= 0),
+          groups.indexOf("Mech Complex") >= 0,
           groups.join(" | "));
         // every entry a captured screen produces - the screen, its buttons, its
         // faces, its separate layers - must fold into that screen's one group.
