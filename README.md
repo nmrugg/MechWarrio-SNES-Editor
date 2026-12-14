@@ -2,6 +2,8 @@
 
 A small web app for editing the pictures in *MechWarrior* (Super Nintendo, 1993). Pick something, paint it, and download a rom file you can play. Everything happens in your browser.
 
+![alt text](example.webp)
+
 ## Getting going
 
 ```
