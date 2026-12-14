@@ -34,7 +34,7 @@ Colors differ from screen to screen, so the same value isn't the same color ever
 
 **Verify & download** re-encodes your edits, patches them into the ROM, and checks its own work before handing the file over: every block still fits the space it was given, every patched block decodes back to exactly what you painted, no other graphics moved, and nothing outside the blocks you touched changed apart from the header checksum, which is recomputed so the file describes itself. If something fails, the report says which and why. Anything that isn't a genuinely fatal problem offers a **Download anyway** button.
 
-## What it won't do
+## What is editable
 
-Sprites are not editable yet.
+UI, backgrounds, and human NPC graphics are editable. In battle graphics are not.
 
