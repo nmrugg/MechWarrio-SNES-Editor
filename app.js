@@ -272,7 +272,7 @@ var APP = (function ()
     /// the screen this block sits on in the current scope, else the only screen
     /// it is known to sit on, else the only screen that loaded it. If none of
     /// those is unambiguous there is no evidence, and we say so instead of
-    /// quietly borrowing some other screen's colours.
+    /// quietly borrowing some other screen's colors.
     function paletteScene()
     {
         if (screenChoice !== "auto") { return screenChoice; }
@@ -742,7 +742,7 @@ var APP = (function ()
     /// ---------------------------------------------------------------------
     /// draw
     /// ---------------------------------------------------------------------
-    /// The colour the console shows where every background layer is transparent:
+    /// The color the console shows where every background layer is transparent:
     /// CGRAM entry 0, with master brightness applied. Verified against the
     /// emulator - on the bar screen those pixels are black, not see-through.
     function backdropRGB()
@@ -1141,14 +1141,14 @@ var APP = (function ()
         sel.value = screenChoice;
         var src = paletteScene(), b = curBlock != null ? byFile[curBlock] : null;
         if (src) {
-            $("palnote").textContent = "colours from " + src +
+            $("palnote").textContent = "colors from " + src +
                 (screenChoice === "auto" ? "" : " (chosen)");
         } else {
             var n = b ? (b.loadedBy || []).length : 0;
             $("palnote").textContent = n > 1
-                ? "shown in grey: this block appears on " + n +
-                  " screens, so its colours are ambiguous - pick one"
-                : "shown in grey: no screen is known to use this block";
+                ? "shown in gray: this block appears on " + n +
+                  " screens, so its colors are ambiguous - pick one"
+                : "shown in gray: no screen is known to use this block";
         }
     }
 
@@ -1521,7 +1521,7 @@ var APP = (function ()
         syncBlockControls();
         rebuild();
 
-        /// ---- colour-indexed PNG round trip -------------------------------
+        /// ---- color-indexed PNG round trip -------------------------------
         var png = buildIndexedPNG();
         var okSig = png && png[0] === 137 && png[1] === 80 && png[2] === 78 && png[3] === 71;
         t("export makes a real PNG", !!okSig, png ? png.length + " bytes" : "none");
@@ -1538,7 +1538,7 @@ var APP = (function ()
                 if (type === "IDAT") { idat = body; }
                 i += 12 + len;
             }
-            t("PNG is 8-bit indexed (colour type 3)",
+            t("PNG is 8-bit indexed (color type 3)",
               ihdr && ihdr[8] === 8 && ihdr[9] === 3,
               ihdr ? "depth " + ihdr[8] + " type " + ihdr[9] : "no IHDR");
             t("PNG palette holds exactly the 16 tile values", plte && plte.length === 48,
@@ -1575,7 +1575,7 @@ var APP = (function ()
               "#" + plte[0].toString(16) + plte[1].toString(16) + plte[2].toString(16));
 
             /// full export -> import round trip: feed the exported palette and
-            /// indices back through the same colour->value mapping the importer
+            /// indices back through the same color->value mapping the importer
             /// uses, and require the tile values to come back unchanged
             var lookup = {};
             for (var v2 = 0; v2 < 16; ++v2) {
@@ -1603,7 +1603,7 @@ var APP = (function ()
             if (ptype === "IDAT") { pidat = pp.subarray(pi + 8, pi + 8 + plen); }
             pi += 12 + plen;
         }
-        t("the picture PNG is truecolour, not one 16-colour palette",
+        t("the picture PNG is truecolor, not one 16-color palette",
           pihdr && pihdr[8] === 8 && pihdr[9] === 2,
           pihdr ? "depth " + pihdr[8] + " type " + pihdr[9] : "none");
         var pz = pidat.subarray(2), praw = [], pp2 = 0;
@@ -1623,10 +1623,10 @@ var APP = (function ()
                 { pdiff += 1; }
             }
         }
-        t("the picture PNG holds the colours the canvas shows", pdiff === 0 && pw === imgW,
+        t("the picture PNG holds the colors the canvas shows", pdiff === 0 && pw === imgW,
           pw + "x" + imgH + ", " + pdiff + " pixels differ");
 
-        /// ---- a multi-palette view must not collapse to 16 colours --------
+        /// ---- a multi-palette view must not collapse to 16 colors --------
         var bgAsset = -1;
         for (var bgi = 0; bgi < assetList().length; ++bgi) {
             if (assetList()[bgi].group === "Title menu" &&
@@ -1658,7 +1658,7 @@ var APP = (function ()
             t("a background spanning several palettes exports with all of them",
               np > 1 && Object.keys(cols).length > 16,
               curAsset.name + ": " + np + " palettes, " + Object.keys(cols).length +
-              " distinct colours (the tile-value map would give 16)");
+              " distinct colors (the tile-value map would give 16)");
             selectBlock(man.portrait.block);
             view = "region";
             syncBlockControls();
@@ -1819,7 +1819,7 @@ var APP = (function ()
             return ev;
         }
         pev("pointerdown", 2, cx, cy);
-        t("right click picks the colour under the cursor", palSel === picked,
+        t("right click picks the color under the cursor", palSel === picked,
           "got " + palSel + " wanted " + picked);
         pev("pointerup", 2, cx, cy);
 
@@ -1916,7 +1916,7 @@ var APP = (function ()
         if (single) {
             selectBlock(single.file);
             var src = paletteScene();
-            t("a block from one screen uses that screen's colours, not Lana's",
+            t("a block from one screen uses that screen's colors, not Lana's",
               src === single.loadedBy[0], "0x" + hex(single.file) + " -> " + src);
         }
         if (ambiguous) {
@@ -2125,12 +2125,12 @@ var APP = (function ()
     }
 
     /// ---------------------------------------------------------------------
-    /// colour-indexed PNG export / import
+    /// color-indexed PNG export / import
     ///
-    /// Export writes a real 16-colour indexed PNG (colour type 3): the palette
-    /// is the game's own colours in tile-value order, and each pixel byte is the
+    /// Export writes a real 16-color indexed PNG (color type 3): the palette
+    /// is the game's own colors in tile-value order, and each pixel byte is the
     /// tile value itself, so the file round-trips exactly rather than going
-    /// through a lossy colour match. Value 0 (transparent in the game) is given
+    /// through a lossy color match. Value 0 (transparent in the game) is given
     /// a magenta sentinel because value 1 is also black and the two would
     /// otherwise be indistinguishable in an editor.
     /// ---------------------------------------------------------------------
@@ -2229,7 +2229,7 @@ var APP = (function ()
         ihdr[0] = (W >>> 24) & 0xFF; ihdr[1] = (W >>> 16) & 0xFF; ihdr[2] = (W >>> 8) & 0xFF; ihdr[3] = W & 0xFF;
         ihdr[4] = (H >>> 24) & 0xFF; ihdr[5] = (H >>> 16) & 0xFF; ihdr[6] = (H >>> 8) & 0xFF; ihdr[7] = H & 0xFF;
         ihdr[8] = 8;        // bit depth
-        ihdr[9] = 3;        // colour type: indexed
+        ihdr[9] = 3;        // color type: indexed
         ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
         var parts = [
             new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
@@ -2246,12 +2246,12 @@ var APP = (function ()
     }
 
     /// ---------------------------------------------------------------------
-    /// A picture PNG: the colours the console would really show, one per pixel,
+    /// A picture PNG: the colors the console would really show, one per pixel,
     /// using each cell's OWN palette bits. This is what "export the title screen"
     /// should mean. The indexed format below is a different thing - a tile-value
     /// map for lossless round-tripping - and it only means anything when the view
-    /// is drawn from one 16-colour palette. Exporting a title screen background,
-    /// which spans six blocks and most of the palettes, as a 16-colour tile-value
+    /// is drawn from one 16-color palette. Exporting a title screen background,
+    /// which spans six blocks and most of the palettes, as a 16-color tile-value
     /// map is exactly why it came out garbled.
     /// ---------------------------------------------------------------------
     function paletteCache()
@@ -2291,7 +2291,7 @@ var APP = (function ()
         ihdr[2] = (W >>> 8) & 0xFF; ihdr[3] = W & 0xFF;
         ihdr[4] = (H >>> 24) & 0xFF; ihdr[5] = (H >>> 16) & 0xFF;
         ihdr[6] = (H >>> 8) & 0xFF; ihdr[7] = H & 0xFF;
-        ihdr[8] = 8; ihdr[9] = 2;                        // bit depth 8, truecolour
+        ihdr[8] = 8; ihdr[9] = 2;                        // bit depth 8, truecolor
         var parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
                      chunk("IHDR", ihdr),
                      chunk("IDAT", zlibStored(raw)),
@@ -2331,7 +2331,7 @@ var APP = (function ()
         var n = viewPalettes().length;
         setStatus("exported a tile-value map (one index per pixel, for importing back)" +
                   (n > 1 ? "  -  WARNING: this view uses " + n + " palettes, so the map " +
-                   "flattens them to 16 colours and will not look right as a picture" : ""));
+                   "flattens them to 16 colors and will not look right as a picture" : ""));
     }
 
     function viewName()
@@ -2441,7 +2441,7 @@ var APP = (function ()
                     values[p] = nearest(r, g, b, pal, 16); guessed += 1;
                     continue;
                 }
-                // picture: nearest value in that cell's own 16 colours
+                // picture: nearest value in that cell's own 16 colors
                 var gx = Math.floor((p % cv.width) / (sx || 1));
                 var gy = Math.floor(Math.floor(p / cv.width) / (sy || 1));
                 var c = (gy < imgH && gx < imgW) ? grid[gy][gx] : null;
@@ -2457,7 +2457,7 @@ var APP = (function ()
             if (!importValues(values, cv.width, cv.height)) { return; }
             setStatus("imported as " + (asValues ? "a tile-value map" : "a picture") +
                       (guessed ? "  -  " + guessed + " pixels were not an exact palette " +
-                       "colour and were snapped to the nearest one" : ""));
+                       "color and were snapped to the nearest one" : ""));
         };
         img.onerror = function () { URL.revokeObjectURL(url); setStatus("could not read that image"); };
         img.src = url;
